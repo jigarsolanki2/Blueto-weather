@@ -1,168 +1,212 @@
-// BlueTo Weather - Main App
+(() => {
+  "use strict";
 
-document.addEventListener("DOMContentLoaded", () => {
   const $ = (id) => document.getElementById(id);
 
-  // Live Clock and Date
-  function updateClock() {
-    const now = new Date();
-    const format = $("clockFormat")?.value || "24";
+  document.addEventListener("DOMContentLoaded", () => {
+    const settingsButton = $("settingsButton");
+    const settingsPanel = $("settingsPanel");
+    const closeSettings = $("closeSettings");
+    const vaultPanel = $("vaultPanel");
+    const closeVault = $("closeVault");
 
-    if ($("liveClock")) {
-      $("liveClock").textContent = now.toLocaleTimeString("en-IN", {
-        hour: "2-digit",
-        minute: "2-digit",
-        second: "2-digit",
-        hour12: format === "12"
-      });
-    }
+    // Keep Settings and Vault hidden when the page first opens.
+    settingsPanel?.classList.add("hidden");
+    vaultPanel?.classList.add("hidden");
 
-    if ($("liveDate")) {
-      $("liveDate").textContent = now.toLocaleDateString("en-IN", {
-        weekday: "long",
-        day: "numeric",
-        month: "long",
-        year: "numeric"
-      });
-    }
-  }
+    // Live clock and date.
+    function updateClock() {
+      const now = new Date();
+      const format = $("clockFormat")?.value || "24";
 
-  updateClock();
-  setInterval(updateClock, 1000);
-
-  // Weather Search
-  $("searchButton")?.addEventListener("click", async () => {
-    const city = $("cityInput")?.value.trim();
-
-    if (!city) {
-      if ($("searchMessage")) {
-        $("searchMessage").textContent = "Please enter a city name.";
+      if ($("liveClock")) {
+        $("liveClock").textContent = now.toLocaleTimeString([], {
+          hour: "2-digit",
+          minute: "2-digit",
+          second: "2-digit",
+          hour12: format === "12"
+        });
       }
-      return;
-    }
 
-    try {
-      await window.searchWeatherCity?.(city);
-      if ($("searchMessage")) $("searchMessage").textContent = "";
-    } catch (error) {
-      if ($("searchMessage")) {
-        $("searchMessage").textContent = "City not found. Please try again.";
+      if ($("liveDate")) {
+        $("liveDate").textContent = now.toLocaleDateString([], {
+          weekday: "long",
+          year: "numeric",
+          month: "long",
+          day: "numeric"
+        });
       }
     }
-  });
 
-  $("cityInput")?.addEventListener("keydown", (event) => {
-    if (event.key === "Enter") $("searchButton")?.click();
-  });
+    updateClock();
+    setInterval(updateClock, 1000);
 
-  // Quick City Search
-  document.querySelectorAll("[data-city]").forEach((button) => {
-    button.addEventListener("click", () => {
-      const city = button.dataset.city;
-      if ($("cityInput")) $("cityInput").value = city;
-      $("searchButton")?.click();
+    $("clockFormat")?.addEventListener("change", updateClock);
+
+    // Weather city search.
+    function searchCity() {
+      const city = $("cityInput")?.value.trim();
+
+      if (!city) {
+        if ($("searchMessage")) {
+          $("searchMessage").textContent = "Please enter a city name.";
+        }
+        return;
+      }
+
+      if ($("searchMessage")) {
+        $("searchMessage").textContent = "Searching weather...";
+      }
+
+      if (typeof window.searchWeatherCity === "function") {
+        window.searchWeatherCity(city);
+      }
+    }
+
+    $("searchButton")?.addEventListener("click", searchCity);
+
+    $("cityInput")?.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") searchCity();
     });
-  });
 
-  // Refresh Weather
-  $("refreshButton")?.addEventListener("click", () => {
-    window.refreshWeather?.();
-  });
-
-  // Settings Panel
-  const settingsButton = $("settingsButton");
-  const settingsPanel = $("settingsPanel");
-  const vaultPanel = $("vaultPanel");
-
-  settingsButton?.addEventListener("click", () => {
-    if (settingsPanel && settingsPanel.classList.contains("active")) {
-      settingsPanel.classList.remove("active");
-
-      if (vaultPanel) {
-        vaultPanel.classList.add("active");
-      }
-    } else {
-      settingsPanel?.classList.add("active");
-      vaultPanel?.classList.remove("active");
-    }
-  });
-
-  $("closeSettings")?.addEventListener("click", () => {
-    settingsPanel?.classList.remove("active");
-  });
-
-  $("closeVault")?.addEventListener("click", () => {
-    vaultPanel?.classList.remove("active");
-  });
-
-  // Temperature Unit
-  $("temperatureUnit")?.addEventListener("change", (event) => {
-    window.updateWeatherUnit?.(event.target.value);
-  });
-
-  // Clock Format
-  $("clockFormat")?.addEventListener("change", updateClock);
-
-  // Theme Settings
-  $("themeSelect")?.addEventListener("change", (event) => {
-    const theme = event.target.value;
-    document.body.dataset.theme = theme;
-    localStorage.setItem("btw-theme", theme);
-  });
-
-  const savedTheme = localStorage.getItem("btw-theme");
-  if (savedTheme && $("themeSelect")) {
-    $("themeSelect").value = savedTheme;
-    document.body.dataset.theme = savedTheme;
-  }
-
-  // Favorite Cities
-  const favorites = JSON.parse(
-    localStorage.getItem("btw-favorites") || "[]"
-  );
-
-  function renderFavorites() {
-    const container = $("favoriteCities");
-    if (!container) return;
-
-    container.innerHTML = "";
-
-    favorites.forEach((city) => {
-      const button = document.createElement("button");
-      button.className = "favorite-city";
-      button.textContent = city;
-
+    // Quick city buttons.
+    document.querySelectorAll("[data-city]").forEach((button) => {
       button.addEventListener("click", () => {
+        const city = button.dataset.city;
         if ($("cityInput")) $("cityInput").value = city;
-        $("searchButton")?.click();
+        window.searchWeatherCity?.(city);
       });
-
-      container.appendChild(button);
     });
-  }
 
-  window.addFavoriteCity = function (city) {
-    if (!city || favorites.includes(city)) return;
+    // Refresh weather.
+    $("refreshButton")?.addEventListener("click", () => {
+      window.refreshWeather?.();
+    });
 
-    favorites.push(city);
-    localStorage.setItem("btw-favorites", JSON.stringify(favorites));
+    // Temperature unit.
+    $("temperatureUnit")?.addEventListener("change", (event) => {
+      window.updateWeatherUnit?.(event.target.value);
+    });
+
+    // Theme system: matches the CSS classes in Style.css.
+    function applyTheme(theme) {
+      document.body.classList.remove("light-theme", "blue-theme");
+
+      if (theme === "light" || theme === "light-theme") {
+        document.body.classList.add("light-theme");
+      } else if (
+        theme === "blue" ||
+        theme === "blue-theme" ||
+        theme === "holographic"
+      ) {
+        document.body.classList.add("blue-theme");
+      }
+
+      localStorage.setItem("btw-theme", theme);
+    }
+
+    const themeSelect = $("themeSelect");
+
+    if (themeSelect) {
+      const savedTheme = localStorage.getItem("btw-theme") || "dark";
+      const hasSavedOption = Array.from(themeSelect.options).some(
+        (option) => option.value === savedTheme
+      );
+
+      themeSelect.value = hasSavedOption ? savedTheme : "dark";
+      applyTheme(themeSelect.value);
+
+      themeSelect.addEventListener("change", (event) => {
+        applyTheme(event.target.value);
+      });
+    }
+
+    // Settings button: first click opens Settings.
+    // Second click opens the private Vault.
+    settingsButton?.addEventListener("click", () => {
+      const settingsOpen =
+        settingsPanel && !settingsPanel.classList.contains("hidden");
+
+      if (settingsOpen) {
+        settingsPanel.classList.add("hidden");
+        vaultPanel?.classList.remove("hidden");
+      } else {
+        vaultPanel?.classList.add("hidden");
+        settingsPanel?.classList.remove("hidden");
+      }
+    });
+
+    closeSettings?.addEventListener("click", () => {
+      settingsPanel?.classList.add("hidden");
+    });
+
+    closeVault?.addEventListener("click", () => {
+      vaultPanel?.classList.add("hidden");
+    });
+
+    // Favorites.
+    const FAVORITES_KEY = "btw-favorite-cities";
+
+    function getFavorites() {
+      try {
+        return JSON.parse(localStorage.getItem(FAVORITES_KEY)) || [];
+      } catch {
+        return [];
+      }
+    }
+
+    function saveFavorites(favorites) {
+      localStorage.setItem(FAVORITES_KEY, JSON.stringify(favorites));
+      renderFavorites();
+    }
+
+    function renderFavorites() {
+      const container = $("favoriteCities");
+      if (!container) return;
+
+      container.innerHTML = "";
+
+      getFavorites().forEach((city) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "favorite-city";
+        button.textContent = city;
+        button.title = "Show weather for " + city;
+
+        button.addEventListener("click", () => {
+          if ($("cityInput")) $("cityInput").value = city;
+          window.searchWeatherCity?.(city);
+        });
+
+        container.appendChild(button);
+      });
+    }
+
+    window.addFavoriteCity = (city) => {
+      if (!city || typeof city !== "string") return;
+
+      const favorites = getFavorites();
+
+      if (!favorites.some(
+        (item) => item.toLowerCase() === city.toLowerCase()
+      )) {
+        favorites.push(city);
+        saveFavorites(favorites);
+      }
+    };
+
+    window.removeFavoriteCity = (city) => {
+      saveFavorites(
+        getFavorites().filter(
+          (item) => item.toLowerCase() !== city.toLowerCase()
+        )
+      );
+    };
+
     renderFavorites();
-  };
 
-  window.removeFavoriteCity = function (city) {
-    const index = favorites.indexOf(city);
-    if (index === -1) return;
-
-    favorites.splice(index, 1);
-    localStorage.setItem("btw-favorites", JSON.stringify(favorites));
-    renderFavorites();
-  };
-
-  renderFavorites();
-
-  // Start Weather
-  window.loadDefaultWeather?.();
-  window.startWeatherAutoRefresh?.();
-
-  console.log("BlueTo Weather App Started");
-});
+    // Load weather and automatic refresh.
+    window.loadDefaultWeather?.();
+    window.startWeatherAutoRefresh?.();
+  });
+})();
