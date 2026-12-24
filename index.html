@@ -1,41 +1,28 @@
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#080d18">
-
   <title>BlueTo Weather | Ultra Premium Weather Experience</title>
-
-  <meta name="description"
-    content="Explore live weather, global forecasts, real-time clock and your private encrypted file vault with BlueTo Weather.">
-
-  <meta name="keywords"
-    content="BlueTo Weather, live weather, weather forecast, world weather, temperature">
-
+  <meta name="description" content="Explore live weather, global forecasts, real-time clock and your private encrypted file vault with BlueTo Weather.">
+  <meta name="keywords" content="BlueTo Weather, live weather, weather forecast, world weather, temperature">
   <meta name="author" content="JIGAR SOLANKI">
 
   <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
-
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap"
-    rel="stylesheet">
-
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="Style.css">
 </head>
 
 <body>
-
-  <!-- Background Effects -->
   <div class="ambient ambient-one"></div>
   <div class="ambient ambient-two"></div>
   <div class="ambient ambient-three"></div>
 
-  <!-- Header -->
   <header class="topbar">
-
     <a class="brand" href="#home">
       <img src="assets/logo.webp" alt="BlueTo Weather Logo">
       <span>BlueTo<span class="blue">Weather</span></span>
@@ -49,668 +36,282 @@
     </nav>
 
     <div class="header-right">
-
       <div class="live-status">
         <span class="live-dot"></span>
         LIVE WEATHER
       </div>
-
-      <button
-        class="icon-button"
-        id="settingsButton"
-        type="button"
-        title="Settings">
-        ⚙
-      </button>
-
+      <button class="icon-button" id="settingsButton" type="button" title="Settings">⚙</button>
     </div>
   </header>
 
-
   <main class="main-container" id="home">
 
-    <!-- Welcome Section -->
     <section class="welcome-row">
-
       <div class="welcome-content">
-
         <p class="eyebrow">YOUR PERSONAL WEATHER SPACE</p>
-
-        <h1>
-          Weather,
-          <span class="gradient-text">reimagined.</span>
-        </h1>
-
+        <h1>Weather, <span class="gradient-text">reimagined.</span></h1>
         <p class="subtitle">
           Explore the atmosphere around your world.
           Discover weather anywhere, anytime.
         </p>
-
       </div>
 
       <div class="clock-card">
-
         <span class="small-label">LOCAL TIME</span>
-
-        <div id="liveClock" class="clock">
-          --:--:--
-        </div>
-
-        <div id="liveDate" class="date">
-          Loading date...
-        </div>
-
+        <div id="liveClock" class="clock">--:--:--</div>
+        <div id="liveDate" class="date">Loading date...</div>
       </div>
-
     </section>
 
-
-    <!-- City Search -->
     <section class="search-section">
-
       <div class="search-box">
-
         <span class="search-icon">⌕</span>
-
-        <input
-          id="cityInput"
-          type="text"
+        <input id="cityInput" type="text"
           placeholder="Search any city worldwide..."
-          autocomplete="off"
-          aria-label="Search city">
-
-        <button
-          id="searchButton"
-          class="primary-button"
-          type="button">
-          Search
-        </button>
-
+          autocomplete="off" aria-label="Search city">
+        <button id="searchButton" class="primary-button" type="button">Search</button>
       </div>
-
       <p id="searchMessage" class="search-message">
         Search a city to explore its live weather.
       </p>
-
     </section>
 
-
-    <!-- Main Weather Dashboard -->
     <section class="weather-layout">
-
       <article class="weather-main glass-card">
-
         <div class="card-top">
-
           <div>
-
             <p class="small-label">CURRENT WEATHER</p>
-
-            <h2 id="cityName">
-              Detecting location...
-            </h2>
-
-            <p id="weatherDescription" class="muted">
-              Getting weather information
-            </p>
-
+            <h2 id="cityName">Detecting location...</h2>
+            <p id="weatherDescription" class="muted">Getting weather information</p>
           </div>
-
-          <div
-            class="weather-symbol"
-            id="weatherIcon">
-            🌤️
-          </div>
-
+          <div class="weather-symbol" id="weatherIcon">🌤️</div>
         </div>
-
 
         <div class="temperature-area">
-
-          <div
-            class="temperature"
-            id="temperature">
-            --°
-          </div>
-
+          <div class="temperature" id="temperature">--°</div>
           <div class="temperature-details">
-
-            <p>
-              Feels like
-              <strong id="feelsLike">--°</strong>
-            </p>
-
-            <p id="weatherCondition">
-              Please wait...
-            </p>
-
+            <p>Feels like <strong id="feelsLike">--°</strong></p>
+            <p id="weatherCondition">Please wait...</p>
           </div>
-
         </div>
-
 
         <div class="weather-divider"></div>
 
-
-        <!-- Weather Information -->
         <div class="weather-stats">
-
           <div class="stat">
-
             <span class="stat-icon">💧</span>
-
-            <span class="stat-label">
-              Humidity
-            </span>
-
+            <span class="stat-label">Humidity</span>
             <strong id="humidity">--%</strong>
-
           </div>
-
-
           <div class="stat">
-
             <span class="stat-icon">💨</span>
-
-            <span class="stat-label">
-              Wind Speed
-            </span>
-
+            <span class="stat-label">Wind Speed</span>
             <strong id="windSpeed">-- km/h</strong>
-
           </div>
-
-
           <div class="stat">
-
             <span class="stat-icon">🌧️</span>
-
-            <span class="stat-label">
-              Rain
-            </span>
-
+            <span class="stat-label">Rain</span>
             <strong id="rainChance">--%</strong>
-
           </div>
-
-
           <div class="stat">
-
             <span class="stat-icon">🌡️</span>
-
-            <span class="stat-label">
-              Pressure
-            </span>
-
+            <span class="stat-label">Pressure</span>
             <strong id="pressure">-- hPa</strong>
-
           </div>
-
         </div>
-
 
         <div class="weather-footer">
-
-          <span id="lastUpdated">
-            Waiting for weather data...
-          </span>
-
-          <button
-            id="refreshButton"
-            class="text-button"
-            type="button">
-            ↻ Refresh
-          </button>
-
+          <span id="lastUpdated">Waiting for weather data...</span>
+          <button id="refreshButton" class="text-button" type="button">↻ Refresh</button>
         </div>
-
       </article>
 
-
-      <!-- Right Side Cards -->
       <aside class="side-column">
-
         <article class="glass-card side-card">
-
-          <p class="small-label">
-            WEATHER INSIGHT
-          </p>
-
+          <p class="small-label">WEATHER INSIGHT</p>
           <h3>Atmosphere</h3>
-
-          <p
-            class="insight-text"
-            id="weatherInsight">
+          <p class="insight-text" id="weatherInsight">
             Your weather insights will appear here.
           </p>
-
           <div class="insight-line"></div>
-
-          <p class="muted">
-            Stay informed. Plan better.
-          </p>
-
+          <p class="muted">Stay informed. Plan better.</p>
         </article>
-
 
         <article class="glass-card side-card">
-
-          <p class="small-label">
-            EXPLORE THE WORLD
-          </p>
-
+          <p class="small-label">EXPLORE THE WORLD</p>
           <h3>City Explorer</h3>
-
-          <p class="muted">
-            Discover weather conditions in cities around the world.
-          </p>
-
+          <p class="muted">Discover weather conditions in cities around the world.</p>
           <div class="city-tags">
-
-            <button class="city-tag" data-city="London">
-              London
-            </button>
-
-            <button class="city-tag" data-city="New York">
-              New York
-            </button>
-
-            <button class="city-tag" data-city="Tokyo">
-              Tokyo
-            </button>
-
-            <button class="city-tag" data-city="Mumbai">
-              Mumbai
-            </button>
-
+            <button class="city-tag" data-city="London">London</button>
+            <button class="city-tag" data-city="New York">New York</button>
+            <button class="city-tag" data-city="Tokyo">Tokyo</button>
+            <button class="city-tag" data-city="Mumbai">Mumbai</button>
           </div>
-
         </article>
-
       </aside>
-
     </section>
 
-
-    <!-- Hourly Forecast -->
-    <section
-      class="section-block"
-      id="hourly">
-
+    <section class="section-block" id="hourly">
       <div class="section-heading">
-
         <div>
-
-          <p class="eyebrow">
-            THE NEXT HOURS
-          </p>
-
+          <p class="eyebrow">THE NEXT HOURS</p>
           <h2>Hourly Forecast</h2>
-
         </div>
-
-        <span class="muted">
-          Upcoming conditions
-        </span>
-
+        <span class="muted">Upcoming conditions</span>
       </div>
-
-      <div
-        id="hourlyForecast"
-        class="hourly-grid">
-
-        <div class="loading-card">
-          Loading hourly forecast...
-        </div>
-
+      <div id="hourlyForecast" class="hourly-grid">
+        <div class="loading-card">Loading hourly forecast...</div>
       </div>
-
     </section>
 
-
-    <!-- Weekly Forecast -->
-    <section
-      class="section-block"
-      id="weekly">
-
+    <section class="section-block" id="weekly">
       <div class="section-heading">
-
         <div>
-
-          <p class="eyebrow">
-            PLAN AHEAD
-          </p>
-
+          <p class="eyebrow">PLAN AHEAD</p>
           <h2>7-Day Forecast</h2>
-
         </div>
-
       </div>
-
-      <div
-        id="dailyForecast"
-        class="daily-list">
-
-        <div class="loading-card">
-          Loading weekly forecast...
-        </div>
-
+      <div id="dailyForecast" class="daily-list">
+        <div class="loading-card">Loading weekly forecast...</div>
       </div>
-
     </section>
 
-
-    <!-- Favorite Cities -->
-    <section
-      class="section-block"
-      id="favorites">
-
+    <section class="section-block" id="favorites">
       <div class="section-heading">
-
         <div>
-
-          <p class="eyebrow">
-            YOUR COLLECTION
-          </p>
-
+          <p class="eyebrow">YOUR COLLECTION</p>
           <h2>Favorite Cities</h2>
-
         </div>
-
-        <span class="muted">
-          Quick access
-        </span>
-
+        <span class="muted">Quick access</span>
       </div>
-
-      <div
-        id="favoriteCities"
-        class="favorites-grid">
-
-        <p class="muted">
-          Your favorite cities will appear here.
-        </p>
-
+      <div id="favoriteCities" class="favorites-grid">
+        <p class="muted">Your favorite cities will appear here.</p>
       </div>
-
     </section>
 
-
-    <!-- Normal Website Settings -->
-    <section
-      id="settingsPanel"
-      class="glass-card settings-panel hidden">
-
+    <!-- WEATHER SETTINGS -->
+    <section id="settingsPanel" class="glass-card settings-panel hidden">
       <div class="panel-heading">
-
         <div>
-
-          <p class="eyebrow">
-            PERSONALIZE YOUR EXPERIENCE
-          </p>
-
+          <p class="eyebrow">PERSONALIZE YOUR EXPERIENCE</p>
           <h2>Website Settings</h2>
-
         </div>
-
-        <button
-          class="close-button"
-          id="closeSettings"
-          type="button">
-          ✕
-        </button>
-
+        <button class="close-button" id="closeSettings" type="button">✕</button>
       </div>
-
 
       <div class="settings-grid">
-
         <label class="setting-item">
-
           <span>Temperature Unit</span>
-
           <select id="temperatureUnit">
-
-            <option value="celsius">
-              Celsius (°C)
-            </option>
-
-            <option value="fahrenheit">
-              Fahrenheit (°F)
-            </option>
-
+            <option value="celsius">Celsius (°C)</option>
+            <option value="fahrenheit">Fahrenheit (°F)</option>
           </select>
-
         </label>
 
-
         <label class="setting-item">
-
           <span>Clock Format</span>
-
           <select id="clockFormat">
-
-            <option value="24">
-              24-hour
-            </option>
-
-            <option value="12">
-              12-hour
-            </option>
-
+            <option value="24">24-hour</option>
+            <option value="12">12-hour</option>
           </select>
-
         </label>
-
 
         <label class="setting-item">
-
           <span>Website Theme</span>
-
           <select id="themeSelect">
-
-            <option value="dark">
-              Dark Graphite
-            </option>
-
-            <option value="blue">
-              Blue Glow
-            </option>
-
-            <option value="light">
-              Classic Light
-            </option>
-
+            <option value="dark">Dark Graphite</option>
+            <option value="blue">Blue Glow</option>
+            <option value="light">Classic Light</option>
           </select>
-
         </label>
-
       </div>
-
 
       <p class="settings-note">
-        Click the Settings button again to reveal the private area.
+        Click Settings again to open your Private Vault.
       </p>
-
     </section>
 
-
-    <!-- Secret Privacy Vault -->
-    <section
-      id="vaultPanel"
-      class="glass-card vault-panel hidden">
-
+    <!-- PRIVATE VAULT -->
+    <section id="vaultPanel" class="glass-card vault-panel hidden">
       <div class="panel-heading">
-
         <div>
-
-          <p class="eyebrow">
-            PRIVATE SPACE
-          </p>
-
+          <p class="eyebrow">PRIVATE SPACE</p>
           <h2>Secret Privacy Vault</h2>
-
         </div>
-
-        <button
-          class="close-button"
-          id="closeVault"
-          type="button">
-          ✕
-        </button>
-
+        <button class="close-button" id="closeVault" type="button">✕</button>
       </div>
 
-
-      <!-- Locked Vault -->
       <div id="vaultLocked">
-
-        <div class="vault-symbol">
-          ◈
-        </div>
-
+        <div class="vault-symbol">◈</div>
         <h3>Your Private Space</h3>
-
         <p class="muted">
           Your personal files stay protected inside your encrypted vault.
         </p>
 
-
         <div class="vault-form">
-
-          <input
-            id="vaultPassword"
-            type="password"
+          <input id="vaultPassword" type="password"
             placeholder="Enter your vault password"
             autocomplete="current-password">
 
-          <button
-            id="vaultUnlockButton"
-            class="primary-button"
-            type="button">
+          <!-- Only visible during first-time setup -->
+          <div id="vaultConfirmWrap" class="hidden">
+            <input id="vaultConfirm" type="password"
+              placeholder="Confirm your password"
+              autocomplete="new-password">
+          </div>
+
+          <button id="vaultUnlockButton" class="primary-button" type="button">
             Unlock Vault
           </button>
-
         </div>
 
-
-        <button
-          id="vaultSetupButton"
-          class="text-button"
-          type="button">
+        <button id="vaultSetupButton" class="text-button" type="button">
           First time? Create your vault
         </button>
 
-
-        <p
-          id="vaultMessage"
-          class="search-message">
-        </p>
-
+        <p id="vaultMessage" class="search-message" role="status"></p>
       </div>
 
-
-      <!-- Unlocked Vault -->
-      <div
-        id="vaultUnlocked"
-        class="hidden">
-
+      <div id="vaultUnlocked" class="hidden">
         <div class="vault-unlocked-heading">
-
           <span class="live-dot"></span>
-
           Vault Unlocked
-
-          <button
-            id="vaultLockButton"
-            class="text-button"
-            type="button">
+          <button id="vaultLockButton" class="text-button" type="button">
             Lock Vault
           </button>
-
         </div>
-
 
         <p class="muted">
           Your encrypted files are stored locally in this browser.
         </p>
 
-
         <label class="file-upload">
-
-          <span class="upload-icon">
-            ＋
-          </span>
-
-          <strong>
-            Add Private Files
-          </strong>
-
-          <span class="muted">
-            Photos, videos and documents
-          </span>
-
-          <input
-            id="vaultFileInput"
-            type="file"
-            multiple>
-
+          <span class="upload-icon">＋</span>
+          <strong>Add Private Files</strong>
+          <span class="muted">Photos, videos and documents</span>
+          <input id="vaultFileInput" type="file" multiple>
         </label>
 
-
-        <div
-          id="vaultFiles"
-          class="vault-files">
-
+        <div id="vaultFiles" class="vault-files">
           No private files added yet.
-
         </div>
-
       </div>
-
     </section>
 
-
-    <!-- Footer -->
     <footer class="footer">
-
       <div class="footer-brand">
-
-        <img
-          src="assets/logo.webp"
-          alt="BlueTo Weather Logo">
-
-        <span>
-          BlueTo<span class="blue">Weather</span>
-        </span>
-
+        <img src="assets/logo.webp" alt="BlueTo Weather Logo">
+        <span>BlueTo<span class="blue">Weather</span></span>
       </div>
-
-
-      <p>
-        Weather intelligence for your everyday world.
-      </p>
-
-
-      <p class="footer-credit">
-        Created by JIGAR SOLANKI
-      </p>
-
-
-      <p class="copyright">
-        © 2026 BlueTo Weather. All rights reserved.
-      </p>
-
+      <p>Weather intelligence for your everyday world.</p>
+      <p class="footer-credit">Created by JIGAR SOLANKI</p>
+      <p class="copyright">© 2026 BlueTo Weather. All rights reserved.</p>
     </footer>
-
   </main>
 
-
-  <!-- JavaScript Files -->
- <script src="Analytics.js"></script>
-<script src="Weather.js"></script>
-<script src="Vault.js"></script>
-<script src="App.js"></script>
-
+  <script src="Analytics.js" defer></script>
+  <script src="Weather.js" defer></script>
+  <script src="Vault.js" defer></script>
+  <script src="App.js" defer></script>
 </body>
 </html>
