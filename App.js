@@ -1,3 +1,4 @@
+
 (() => {
   "use strict";
 
@@ -10,11 +11,10 @@
     const vaultPanel = $("vaultPanel");
     const closeVault = $("closeVault");
 
-    // Keep Settings and Vault hidden when the page first opens.
     settingsPanel?.classList.add("hidden");
     vaultPanel?.classList.add("hidden");
 
-    // Live clock and date.
+    // Live clock and date
     function updateClock() {
       const now = new Date();
       const format = $("clockFormat")?.value || "24";
@@ -40,10 +40,9 @@
 
     updateClock();
     setInterval(updateClock, 1000);
-
     $("clockFormat")?.addEventListener("change", updateClock);
 
-    // Weather city search.
+    // Weather city search
     function searchCity() {
       const city = $("cityInput")?.value.trim();
 
@@ -69,7 +68,6 @@
       if (event.key === "Enter") searchCity();
     });
 
-    // Quick city buttons.
     document.querySelectorAll("[data-city]").forEach((button) => {
       button.addEventListener("click", () => {
         const city = button.dataset.city;
@@ -78,42 +76,44 @@
       });
     });
 
-    // Refresh weather.
     $("refreshButton")?.addEventListener("click", () => {
       window.refreshWeather?.();
     });
 
-    // Temperature unit.
     $("temperatureUnit")?.addEventListener("change", (event) => {
       window.updateWeatherUnit?.(event.target.value);
     });
 
-    // Theme system: matches the CSS classes in Style.css.
+    // Theme
     function applyTheme(theme) {
       document.body.classList.remove("light-theme", "blue-theme");
 
-      if (theme === "light" || theme === "light-theme") {
+      if (theme === "light") {
         document.body.classList.add("light-theme");
-      } else if (
-        theme === "blue" ||
-        theme === "blue-theme" ||
-        theme === "holographic"
-      ) {
+      } else if (theme === "blue") {
         document.body.classList.add("blue-theme");
       }
 
-      localStorage.setItem("btw-theme", theme);
+      try {
+        localStorage.setItem("btw-theme", theme);
+      } catch (error) {
+        console.warn("Theme preference could not be saved.", error);
+      }
     }
 
     const themeSelect = $("themeSelect");
 
     if (themeSelect) {
-      const savedTheme = localStorage.getItem("btw-theme") || "dark";
-      const hasSavedOption = Array.from(themeSelect.options).some(
-        (option) => option.value === savedTheme
-      );
+      let savedTheme = "dark";
 
-      themeSelect.value = hasSavedOption ? savedTheme : "dark";
+      try {
+        savedTheme = localStorage.getItem("btw-theme") || "dark";
+      } catch {}
+
+      const valid = Array.from(themeSelect.options)
+        .some(option => option.value === savedTheme);
+
+      themeSelect.value = valid ? savedTheme : "dark";
       applyTheme(themeSelect.value);
 
       themeSelect.addEventListener("change", (event) => {
@@ -121,30 +121,44 @@
       });
     }
 
-    // Settings button: first click opens Settings.
-    // Second click opens the private Vault.
-    settingsButton?.addEventListener("click", () => {
-      const settingsOpen =
-        settingsPanel && !settingsPanel.classList.contains("hidden");
+    // Settings button alternates Settings and Private Vault.
+    let nextPanel = "settings";
 
-      if (settingsOpen) {
-        settingsPanel.classList.add("hidden");
-        vaultPanel?.classList.remove("hidden");
+    function showSettings() {
+      window.lockPrivateVault?.();
+      vaultPanel?.classList.add("hidden");
+      settingsPanel?.classList.remove("hidden");
+      nextPanel = "vault";
+      settingsPanel?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+
+    function showVault() {
+      settingsPanel?.classList.add("hidden");
+      vaultPanel?.classList.remove("hidden");
+      nextPanel = "settings";
+      vaultPanel?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+
+    settingsButton?.addEventListener("click", () => {
+      if (nextPanel === "settings") {
+        showSettings();
       } else {
-        vaultPanel?.classList.add("hidden");
-        settingsPanel?.classList.remove("hidden");
+        showVault();
       }
     });
 
     closeSettings?.addEventListener("click", () => {
       settingsPanel?.classList.add("hidden");
+      nextPanel = "settings";
     });
 
     closeVault?.addEventListener("click", () => {
+      window.lockPrivateVault?.();
       vaultPanel?.classList.add("hidden");
+      nextPanel = "settings";
     });
 
-    // Favorites.
+    // Favorites
     const FAVORITES_KEY = "btw-favorite-cities";
 
     function getFavorites() {
@@ -156,7 +170,11 @@
     }
 
     function saveFavorites(favorites) {
-      localStorage.setItem(FAVORITES_KEY, JSON.stringify(favorites));
+      try {
+        localStorage.setItem(FAVORITES_KEY, JSON.stringify(favorites));
+      } catch (error) {
+        console.warn("Favorites could not be saved.", error);
+      }
       renderFavorites();
     }
 
@@ -164,9 +182,19 @@
       const container = $("favoriteCities");
       if (!container) return;
 
-      container.innerHTML = "";
+      container.replaceChildren();
 
-      getFavorites().forEach((city) => {
+      const favorites = getFavorites();
+
+      if (!favorites.length) {
+        const empty = document.createElement("p");
+        empty.className = "muted";
+        empty.textContent = "Your favorite cities will appear here.";
+        container.appendChild(empty);
+        return;
+      }
+
+      favorites.forEach((city) => {
         const button = document.createElement("button");
         button.type = "button";
         button.className = "favorite-city";
@@ -188,7 +216,7 @@
       const favorites = getFavorites();
 
       if (!favorites.some(
-        (item) => item.toLowerCase() === city.toLowerCase()
+        item => item.toLowerCase() === city.toLowerCase()
       )) {
         favorites.push(city);
         saveFavorites(favorites);
@@ -198,14 +226,14 @@
     window.removeFavoriteCity = (city) => {
       saveFavorites(
         getFavorites().filter(
-          (item) => item.toLowerCase() !== city.toLowerCase()
+          item => item.toLowerCase() !== city.toLowerCase()
         )
       );
     };
 
     renderFavorites();
 
-    // Load weather and automatic refresh.
+    // Start weather functions
     window.loadDefaultWeather?.();
     window.startWeatherAutoRefresh?.();
   });
