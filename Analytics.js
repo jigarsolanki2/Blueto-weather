@@ -1,11 +1,10 @@
+
 /* =====================================
    BlueTo Weather - Google Analytics 4
 ===================================== */
 
 // Google Analytics Measurement ID
-// ID 
-
-const GA_MEASUREMENT_ID = "";
+const GA_MEASUREMENT_ID = "G-58G8JXHS29";
 
 if (
   GA_MEASUREMENT_ID &&
