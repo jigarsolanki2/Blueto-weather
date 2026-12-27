@@ -1,1076 +1,1103 @@
 
-/* =========================================================
+/* ==========================================
    BLUETO WEATHER - PRIVATE ENCRYPTED VAULT
-   AES-GCM 256-bit + PBKDF2 SHA-256 (600,000 iterations)
-   Local encrypted storage + In-Vault file preview
-   Images / Videos / Audio / PDF
+   AES-GCM 256-bit + PBKDF2
+   Local encrypted file storage
    Created by JIGAR SOLANKI
-   ========================================================= */
+========================================== */
 
 (() => {
   "use strict";
 
-  document.addEventListener("DOMContentLoaded", initVault);
+  document.addEventListener("DOMContentLoaded", () => {
+    const $ = (id) => document.getElementById(id);
 
-  const DB_NAME = "BlueToWeatherVault";
-  const DB_VERSION = 1;
-  const FILE_STORE = "files";
-  const SETTINGS_STORE = "settings";
+    const passwordInput = $("vaultPassword");
+    const confirmInput = $("vaultConfirm");
+    const confirmWrap = $("vaultConfirmWrap");
 
-  const AUTO_LOCK_TIME = 5 * 60 * 1000;
-  const PBKDF2_ITERATIONS = 600000;
+    const setupButton = $("vaultSetupButton");
+    const unlockButton = $("vaultUnlockButton");
+    const lockButton = $("vaultLockButton");
 
-  const encoder = new TextEncoder();
+    const fileInput = $("vaultFileInput");
+    const fileList = $("vaultFiles");
+    const message = $("vaultMessage");
 
-  let db = null;
-  let vaultKey = null;
-  let autoLockTimer = null;
-  let hiddenLockTimer = null;
-  let activePreview = null;
-  let previewRecordId = null;
-  let isSetupMode = false;
+    let encryptionKey = null;
+    let lockTimer = null;
+    let hiddenLockTimer = null;
+    let setupMode = false;
+    let previewUrl = null;
 
-  const $ = (id) => document.getElementById(id);
+    const DB_NAME = "BlueToWeatherVault";
+    const DB_VERSION = 1;
+    const STORE_FILES = "files";
+    const STORE_META = "settings";
 
-  function initVault() {
-    const required = [
-      "vaultPanel",
-      "vaultLocked",
-      "vaultPassword",
-      "vaultConfirmWrap",
-      "vaultConfirm",
-      "vaultSetupButton",
-      "vaultUnlockButton",
-      "vaultLockButton",
-      "vaultMessage",
-      "vaultUnlocked",
-      "vaultFileInput",
-      "vaultFiles"
-    ];
+    const AUTO_LOCK_TIME = 5 * 60 * 1000;
 
-    if (!required.every((id) => $(id))) {
-      console.error("BlueTo Weather Vault: Required HTML elements are missing.");
-      return;
+    const encoder = new TextEncoder();
+    const decoder = new TextDecoder();
+
+    const VERIFIED_TEXT = "BlueToWeather Vault Verified";
+
+    /* ==========================================
+       MESSAGE
+    ========================================== */
+
+    function showMessage(text, error = false) {
+      if (!message) return;
+
+      message.textContent = text;
+      message.style.color = error ? "#ff7777" : "#65e8b5";
     }
 
-    injectPreviewStyles();
-    createPreviewModal();
-    bindEvents();
-    openDatabase()
-      .then(checkVaultStatus)
-      .catch((error) => {
-        console.error(error);
-        showMessage("Vault database ખોલવામાં સમસ્યા આવી.", true);
-      });
-  }
+    /* ==========================================
+       VAULT STATE
+    ========================================== */
 
-  /* ---------------- DATABASE ---------------- */
+    function setVaultState(unlocked) {
+      const locked = $("vaultLocked");
+      const opened = $("vaultUnlocked");
 
-  function openDatabase() {
-    return new Promise((resolve, reject) => {
-      if (!("indexedDB" in window)) {
-        reject(new Error("IndexedDB is not supported."));
-        return;
+      locked?.classList.toggle("hidden", unlocked);
+      opened?.classList.toggle("hidden", !unlocked);
+
+      if (!unlocked && fileList) {
+        fileList.replaceChildren();
       }
 
-      const request = indexedDB.open(DB_NAME, DB_VERSION);
+      if (!unlocked) {
+        closePreview();
+      }
+    }
 
-      request.onupgradeneeded = (event) => {
-        const database = event.target.result;
+    /* ==========================================
+       DATABASE
+       OLD DATABASE STRUCTURE PRESERVED
+    ========================================== */
 
-        if (!database.objectStoreNames.contains(FILE_STORE)) {
-          database.createObjectStore(FILE_STORE, {
-            keyPath: "id"
-          });
+    function openDatabase() {
+      return new Promise((resolve, reject) => {
+        if (!window.indexedDB) {
+          reject(new Error("IndexedDB is not supported."));
+          return;
         }
 
-        if (!database.objectStoreNames.contains(SETTINGS_STORE)) {
-          database.createObjectStore(SETTINGS_STORE, {
-            keyPath: "key"
-          });
-        }
-      };
+        const request = indexedDB.open(DB_NAME, DB_VERSION);
 
-      request.onsuccess = () => {
-        db = request.result;
+        request.onupgradeneeded = () => {
+          const db = request.result;
 
-        db.onversionchange = () => {
-          db.close();
-          db = null;
+          if (!db.objectStoreNames.contains(STORE_FILES)) {
+            db.createObjectStore(STORE_FILES, {
+              keyPath: "id"
+            });
+          }
+
+          if (!db.objectStoreNames.contains(STORE_META)) {
+            db.createObjectStore(STORE_META, {
+              keyPath: "key"
+            });
+          }
         };
 
-        resolve(db);
-      };
+        request.onsuccess = () => resolve(request.result);
 
-      request.onerror = () => reject(request.error);
-      request.onblocked = () => {
-        reject(new Error("Vault database is blocked by another tab."));
-      };
-    });
-  }
+        request.onerror = () => {
+          reject(request.error || new Error("Database open failed."));
+        };
+      });
+    }
 
-  function databaseAction(storeName, mode, action) {
-    return new Promise((resolve, reject) => {
-      if (!db) {
-        reject(new Error("Database is not ready."));
+    async function databaseAction(storeName, mode, action) {
+      const db = await openDatabase();
+
+      return new Promise((resolve, reject) => {
+        let result;
+        let settled = false;
+
+        const transaction = db.transaction(storeName, mode);
+        const store = transaction.objectStore(storeName);
+
+        try {
+          const request = action(store);
+
+          if (request) {
+            request.onsuccess = () => {
+              result = request.result;
+            };
+
+            request.onerror = () => {
+              if (!settled) {
+                settled = true;
+                reject(request.error);
+              }
+            };
+          }
+        } catch (error) {
+          db.close();
+          reject(error);
+          return;
+        }
+
+        transaction.oncomplete = () => {
+          db.close();
+
+          if (!settled) {
+            settled = true;
+            resolve(result === undefined ? true : result);
+          }
+        };
+
+        transaction.onerror = () => {
+          db.close();
+
+          if (!settled) {
+            settled = true;
+            reject(transaction.error || new Error("Database error."));
+          }
+        };
+
+        transaction.onabort = () => {
+          db.close();
+
+          if (!settled) {
+            settled = true;
+            reject(transaction.error || new Error("Database operation aborted."));
+          }
+        };
+      });
+    }
+
+    function getMeta(key) {
+      return databaseAction(
+        STORE_META,
+        "readonly",
+        store => store.get(key)
+      );
+    }
+
+    function saveMeta(key, value) {
+      return databaseAction(
+        STORE_META,
+        "readwrite",
+        store => store.put({ key, value })
+      );
+    }
+
+    /* ==========================================
+       ENCRYPTION
+       ORIGINAL PBKDF2 SETTINGS PRESERVED
+    ========================================== */
+
+    async function deriveKey(password, salt) {
+      const material = await crypto.subtle.importKey(
+        "raw",
+        encoder.encode(password),
+        "PBKDF2",
+        false,
+        ["deriveKey"]
+      );
+
+      return crypto.subtle.deriveKey(
+        {
+          name: "PBKDF2",
+          salt,
+          iterations: 600000,
+          hash: "SHA-256"
+        },
+        material,
+        {
+          name: "AES-GCM",
+          length: 256
+        },
+        false,
+        ["encrypt", "decrypt"]
+      );
+    }
+
+    async function encryptData(data) {
+      const iv = crypto.getRandomValues(new Uint8Array(12));
+
+      const encrypted = await crypto.subtle.encrypt(
+        {
+          name: "AES-GCM",
+          iv
+        },
+        encryptionKey,
+        data
+      );
+
+      return { iv, encrypted };
+    }
+
+    async function decryptData(iv, encrypted) {
+      return crypto.subtle.decrypt(
+        {
+          name: "AES-GCM",
+          iv
+        },
+        encryptionKey,
+        encrypted
+      );
+    }
+
+    /* ==========================================
+       SETUP MODE
+    ========================================== */
+
+    function setSetupMode(enabled) {
+      setupMode = enabled;
+
+      confirmWrap?.classList.toggle("hidden", !enabled);
+
+      if (setupButton) {
+        setupButton.textContent = enabled
+          ? "Create Encrypted Vault"
+          : "First time? Create your vault";
+      }
+
+      unlockButton?.classList.toggle("hidden", enabled);
+
+      if (confirmInput) {
+        confirmInput.value = "";
+      }
+    }
+
+    /* ==========================================
+       CHECK VAULT STATUS
+    ========================================== */
+
+    async function checkVaultStatus() {
+      try {
+        const existing = await getMeta("vault");
+
+        if (existing?.value) {
+          setSetupMode(false);
+
+          setupButton?.classList.add("hidden");
+          unlockButton?.classList.remove("hidden");
+
+          showMessage(
+            "Your vault is ready. Enter your password to unlock."
+          );
+        } else {
+          setSetupMode(false);
+
+          setupButton?.classList.remove("hidden");
+          unlockButton?.classList.add("hidden");
+
+          showMessage(
+            "Create your private vault to get started."
+          );
+        }
+      } catch (error) {
+        showMessage(
+          "Could not check vault status: " + error.message,
+          true
+        );
+      }
+    }
+
+    /* ==========================================
+       CREATE VAULT
+    ========================================== */
+
+    async function setupVault(event) {
+      event?.preventDefault();
+
+      if (!setupMode) {
+        setSetupMode(true);
+
+        setupButton?.classList.remove("hidden");
+        unlockButton?.classList.add("hidden");
+
+        showMessage(
+          "Enter a password and confirm it to create your vault."
+        );
+
+        passwordInput?.focus();
         return;
       }
 
-      let transaction;
+      const password = passwordInput?.value || "";
+      const confirmation = confirmInput?.value || "";
+
+      if (password.length < 8) {
+        showMessage(
+          "Password must be at least 8 characters.",
+          true
+        );
+
+        passwordInput?.focus();
+        return;
+      }
+
+      if (password !== confirmation) {
+        showMessage(
+          "Passwords do not match. Please confirm again.",
+          true
+        );
+
+        confirmInput?.focus();
+        return;
+      }
 
       try {
-        transaction = db.transaction(storeName, mode);
-        const store = transaction.objectStore(storeName);
-        action(store, resolve, reject);
-      } catch (error) {
-        reject(error);
-        return;
-      }
+        if (!window.crypto?.subtle || !window.indexedDB) {
+          throw new Error(
+            "Secure storage unavailable. Please open the website using HTTPS."
+          );
+        }
 
-      transaction.onerror = () => reject(
-        transaction.error || new Error("Database operation failed.")
-      );
-    });
-  }
+        const existing = await getMeta("vault");
 
-  function getMeta(key) {
-    return databaseAction(SETTINGS_STORE, "readonly", (store, resolve) => {
-      const request = store.get(key);
-      request.onsuccess = () => resolve(request.result || null);
-      request.onerror = () => resolve(null);
-    });
-  }
+        if (existing?.value) {
+          setSetupMode(false);
 
-  function saveMeta(key, value) {
-    return databaseAction(SETTINGS_STORE, "readwrite", (store, resolve, reject) => {
-      const request = store.put({ key, value });
-      request.onsuccess = () => resolve(true);
-      request.onerror = () => reject(request.error);
-    });
-  }
+          showMessage(
+            "Vault already exists. Please unlock it.",
+            true
+          );
 
-  function getAllFiles() {
-    return databaseAction(FILE_STORE, "readonly", (store, resolve, reject) => {
-      const request = store.getAll();
-      request.onsuccess = () => resolve(request.result || []);
-      request.onerror = () => reject(request.error);
-    });
-  }
+          return;
+        }
 
-  function getFile(id) {
-    return databaseAction(FILE_STORE, "readonly", (store, resolve, reject) => {
-      const request = store.get(id);
-      request.onsuccess = () => resolve(request.result || null);
-      request.onerror = () => reject(request.error);
-    });
-  }
+        showMessage("Creating your encrypted vault...");
 
-  function saveFile(record) {
-    return databaseAction(FILE_STORE, "readwrite", (store, resolve, reject) => {
-      const request = store.put(record);
-      request.onsuccess = () => resolve(true);
-      request.onerror = () => reject(request.error);
-    });
-  }
+        const salt = crypto.getRandomValues(
+          new Uint8Array(16)
+        );
 
-  function removeFile(id) {
-    return databaseAction(FILE_STORE, "readwrite", (store, resolve, reject) => {
-      const request = store.delete(id);
-      request.onsuccess = () => resolve(true);
-      request.onerror = () => reject(request.error);
-    });
-  }
+        const newKey = await deriveKey(password, salt);
 
-  /* ---------------- CRYPTOGRAPHY ---------------- */
+        const iv = crypto.getRandomValues(
+          new Uint8Array(12)
+        );
 
-  function randomBytes(length) {
-    return crypto.getRandomValues(new Uint8Array(length));
-  }
+        const encrypted = await crypto.subtle.encrypt(
+          {
+            name: "AES-GCM",
+            iv
+          },
+          newKey,
+          encoder.encode(VERIFIED_TEXT)
+        );
 
-  function toBytes(value) {
-    if (value instanceof Uint8Array) {
-      return value;
-    }
+        await saveMeta("vault", {
+          salt,
+          iv,
+          encrypted
+        });
 
-    if (value instanceof ArrayBuffer) {
-      return new Uint8Array(value);
-    }
+        encryptionKey = newKey;
 
-    if (ArrayBuffer.isView(value)) {
-      return new Uint8Array(
-        value.buffer,
-        value.byteOffset,
-        value.byteLength
-      );
-    }
+        passwordInput.value = "";
+        confirmInput.value = "";
 
-    return new Uint8Array(value);
-  }
-
-  async function deriveKey(password, salt) {
-    const passwordKey = await crypto.subtle.importKey(
-      "raw",
-      encoder.encode(password),
-      "PBKDF2",
-      false,
-      ["deriveKey"]
-    );
-
-    return crypto.subtle.deriveKey(
-      {
-        name: "PBKDF2",
-        salt: toBytes(salt),
-        iterations: PBKDF2_ITERATIONS,
-        hash: "SHA-256"
-      },
-      passwordKey,
-      {
-        name: "AES-GCM",
-        length: 256
-      },
-      false,
-      ["encrypt", "decrypt"]
-    );
-  }
-
-  async function encryptData(data, key) {
-    const iv = randomBytes(12);
-
-    const encrypted = await crypto.subtle.encrypt(
-      {
-        name: "AES-GCM",
-        iv
-      },
-      key,
-      data
-    );
-
-    return { iv, encrypted };
-  }
-
-  async function decryptData(encrypted, iv, key) {
-    return crypto.subtle.decrypt(
-      {
-        name: "AES-GCM",
-        iv: toBytes(iv)
-      },
-      key,
-      encrypted
-    );
-  }
-
-  /* ---------------- USER INTERFACE ---------------- */
-
-  function showMessage(message, isError = false) {
-    const element = $("vaultMessage");
-    if (!element) return;
-
-    element.textContent = message;
-    element.style.color = isError ? "#ff7777" : "";
-  }
-
-  function setSetupMode(enabled) {
-    isSetupMode = enabled;
-
-    $("vaultConfirmWrap").classList.toggle("hidden", !enabled);
-    $("vaultSetupButton").classList.toggle("hidden", !enabled);
-    $("vaultUnlockButton").classList.toggle("hidden", enabled);
-  }
-
-  function setVaultState(unlocked) {
-    $("vaultLocked").classList.toggle("hidden", unlocked);
-    $("vaultUnlocked").classList.toggle("hidden", !unlocked);
-
-    if (!unlocked) {
-      closePreview();
-      $("vaultFiles").replaceChildren();
-    }
-  }
-
-  async function checkVaultStatus() {
-    const existing = await getMeta("vault");
-
-    if (existing && existing.value) {
-      setSetupMode(false);
-      showMessage("તમારો Vault તૈયાર છે. પાસવર્ડ નાખીને Unlock કરો.");
-    } else {
-      setSetupMode(true);
-      showMessage("નવો સુરક્ષિત Vault બનાવવા માટે પાસવર્ડ બનાવો.");
-    }
-
-    setVaultState(false);
-  }
-
-  function bindEvents() {
-    $("vaultSetupButton").addEventListener("click", setupVault);
-    $("vaultUnlockButton").addEventListener("click", unlockVault);
-    $("vaultLockButton").addEventListener("click", lockVault);
-
-    $("vaultFileInput").addEventListener("change", async (event) => {
-      await addFiles(event.target.files);
-      event.target.value = "";
-    });
-
-    const closeButton = $("closeVault");
-
-    if (closeButton) {
-      closeButton.addEventListener("click", () => {
-        lockVault();
-        const panel = $("vaultPanel");
-        if (panel) panel.classList.add("hidden");
-      });
-    }
-
-    document.addEventListener("visibilitychange", () => {
-      clearTimeout(hiddenLockTimer);
-
-      if (document.hidden && vaultKey) {
-        hiddenLockTimer = setTimeout(() => {
-          lockVault();
-        }, AUTO_LOCK_TIME);
-      } else if (!document.hidden && vaultKey) {
-        startAutoLock();
-      }
-    });
-
-    document.addEventListener("keydown", (event) => {
-      if (event.key === "Escape" && activePreview) {
-        closePreview();
-      }
-    });
-
-    window.addEventListener("beforeunload", () => {
-      clearTimeout(autoLockTimer);
-      clearTimeout(hiddenLockTimer);
-      closePreview();
-    });
-  }
-
-  /* ---------------- SETUP ---------------- */
-
-  async function setupVault() {
-    if (!window.crypto || !crypto.subtle) {
-      showMessage("આ બ્રાઉઝરમાં સુરક્ષિત Encryption ઉપલબ્ધ નથી.", true);
-      return;
-    }
-
-    const password = $("vaultPassword").value;
-    const confirmPassword = $("vaultConfirm").value;
-
-    if (password.length < 8) {
-      showMessage("પાસવર્ડ ઓછામાં ઓછા 8 અક્ષરનો હોવો જોઈએ.", true);
-      return;
-    }
-
-    if (password !== confirmPassword) {
-      showMessage("બંને પાસવર્ડ સરખા નથી.", true);
-      return;
-    }
-
-    try {
-      $("vaultSetupButton").disabled = true;
-
-      const existing = await getMeta("vault");
-
-      if (existing) {
-        showMessage("Vault પહેલેથી બનાવેલો છે. Unlock કરો.", true);
         setSetupMode(false);
+
+        setupButton?.classList.add("hidden");
+        unlockButton?.classList.remove("hidden");
+
+        setVaultState(true);
+
+        startAutoLock();
+
+        showMessage(
+          "Your encrypted vault was created successfully."
+        );
+
+      } catch (error) {
+        encryptionKey = null;
+
+        showMessage(
+          "Vault setup failed: " + error.message,
+          true
+        );
+      }
+    }
+
+    /* ==========================================
+       UNLOCK VAULT
+       SUPPORTS OLD VERIFIED DATA
+    ========================================== */
+
+    async function unlockVault(event) {
+      event?.preventDefault();
+
+      const password = passwordInput?.value || "";
+
+      if (!password) {
+        showMessage("Enter your password first.", true);
+        passwordInput?.focus();
         return;
       }
 
-      const salt = randomBytes(16);
-      const key = await deriveKey(password, salt);
+      try {
+        if (!window.crypto?.subtle) {
+          throw new Error(
+            "Secure encryption is unavailable. Use HTTPS."
+          );
+        }
 
-      // Random encrypted verifier. AES-GCM authentication
-      // confirms whether the entered password is correct.
-      const verifier = randomBytes(32);
-      const encryptedVerifier = await encryptData(verifier, key);
+        const settings = await getMeta("vault");
 
-      await saveMeta("vault", {
-        salt,
-        iv: encryptedVerifier.iv,
-        encrypted: encryptedVerifier.encrypted
+        if (!settings?.value) {
+          showMessage(
+            "Please create your vault first.",
+            true
+          );
+
+          return;
+        }
+
+        const vaultData = settings.value;
+
+        if (
+          !vaultData.salt ||
+          !vaultData.iv ||
+          !vaultData.encrypted
+        ) {
+          throw new Error("Vault data is incomplete.");
+        }
+
+        const key = await deriveKey(
+          password,
+          vaultData.salt
+        );
+
+        /*
+          AES-GCM authentication confirms whether
+          the password-derived key is correct.
+
+          This also supports encrypted verifier data
+          created by the previous replacement code.
+        */
+
+        const result = await crypto.subtle.decrypt(
+          {
+            name: "AES-GCM",
+            iv: vaultData.iv
+          },
+          key,
+          vaultData.encrypted
+        );
+
+        const verifiedText = decoder.decode(result);
+
+        if (
+          verifiedText !== VERIFIED_TEXT &&
+          result.byteLength === 0
+        ) {
+          throw new Error("Vault verification failed.");
+        }
+
+        encryptionKey = key;
+
+        passwordInput.value = "";
+
+        setVaultState(true);
+
+        await renderFiles();
+
+        startAutoLock();
+
+        showMessage("Vault unlocked successfully.");
+
+      } catch (error) {
+        encryptionKey = null;
+
+        setVaultState(false);
+
+        showMessage(
+          "Incorrect password or vault data problem.",
+          true
+        );
+      }
+    }
+
+    /* ==========================================
+       ADD FILES
+    ========================================== */
+
+    async function addFiles(files) {
+      if (!encryptionKey) {
+        showMessage("Unlock your vault first.", true);
+        return;
+      }
+
+      try {
+        for (const file of files) {
+          const data = await file.arrayBuffer();
+
+          const encryptedData = await encryptData(data);
+
+          const record = {
+            id: crypto.randomUUID
+              ? crypto.randomUUID()
+              : String(Date.now()) +
+                Math.random().toString(16).slice(2),
+
+            name: file.name,
+            type: file.type || "application/octet-stream",
+            size: file.size,
+            date: Date.now(),
+
+            iv: encryptedData.iv,
+            encrypted: encryptedData.encrypted
+          };
+
+          await databaseAction(
+            STORE_FILES,
+            "readwrite",
+            store => store.put(record)
+          );
+        }
+
+        await renderFiles();
+
+        startAutoLock();
+
+        showMessage(
+          "Files encrypted and saved in your browser."
+        );
+
+      } catch (error) {
+        showMessage(
+          "Could not save files: " + error.message,
+          true
+        );
+      }
+    }
+
+    /* ==========================================
+       FILE SIZE
+    ========================================== */
+
+    function formatSize(bytes) {
+      if (bytes < 1024) {
+        return bytes + " B";
+      }
+
+      if (bytes < 1024 * 1024) {
+        return (bytes / 1024).toFixed(1) + " KB";
+      }
+
+      return (bytes / (1024 * 1024)).toFixed(1) + " MB";
+    }
+
+    /* ==========================================
+       PREVIEW MODAL
+       IMAGE / VIDEO / AUDIO / PDF
+    ========================================== */
+
+    function closePreview() {
+      const modal = $("vaultPreviewModal");
+
+      if (modal) {
+        modal.classList.add("hidden");
+
+        const content = $("vaultPreviewContent");
+
+        if (content) {
+          content.replaceChildren();
+        }
+      }
+
+      if (previewUrl) {
+        URL.revokeObjectURL(previewUrl);
+        previewUrl = null;
+      }
+    }
+
+    function createPreviewModal() {
+      let modal = $("vaultPreviewModal");
+
+      if (modal) return modal;
+
+      modal = document.createElement("div");
+      modal.id = "vaultPreviewModal";
+
+      Object.assign(modal.style, {
+        position: "fixed",
+        inset: "0",
+        zIndex: "999999",
+        background: "rgba(0,0,0,0.92)",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        padding: "16px"
       });
 
-      vaultKey = key;
+      modal.className = "hidden";
 
-      $("vaultPassword").value = "";
-      $("vaultConfirm").value = "";
+      const panel = document.createElement("div");
 
-      setSetupMode(false);
-      setVaultState(true);
-      startAutoLock();
-
-      showMessage("તમારો Private Vault સફળતાપૂર્વક બની ગયો છે.");
-      await renderFiles();
-
-    } catch (error) {
-      console.error(error);
-      showMessage("Vault બનાવવામાં સમસ્યા આવી.", true);
-    } finally {
-      $("vaultSetupButton").disabled = false;
-    }
-  }
-
-  /* ---------------- UNLOCK ---------------- */
-
-  async function unlockVault() {
-    const password = $("vaultPassword").value;
-
-    if (!password) {
-      showMessage("તમારો પાસવર્ડ દાખલ કરો.", true);
-      return;
-    }
-
-    try {
-      $("vaultUnlockButton").disabled = true;
-
-      const meta = await getMeta("vault");
-
-      if (!meta || !meta.value) {
-        showMessage("પહેલાં નવો Vault બનાવો.", true);
-        setSetupMode(true);
-        return;
-      }
-
-      const settings = meta.value;
-      const key = await deriveKey(password, settings.salt);
-
-      // AES-GCM decryption fails if the password is incorrect.
-      await decryptData(
-        settings.encrypted,
-        settings.iv,
-        key
-      );
-
-      vaultKey = key;
-      $("vaultPassword").value = "";
-
-      setVaultState(true);
-      startAutoLock();
-
-      showMessage("Vault સફળતાપૂર્વક Unlock થયો.");
-      await renderFiles();
-
-    } catch (error) {
-      console.error(error);
-      vaultKey = null;
-      showMessage("ખોટો પાસવર્ડ અથવા Vault ડેટામાં સમસ્યા છે.", true);
-    } finally {
-      $("vaultUnlockButton").disabled = false;
-    }
-  }
-
-  /* ---------------- AUTO LOCK ---------------- */
-
-  function startAutoLock() {
-    clearTimeout(autoLockTimer);
-
-    autoLockTimer = setTimeout(() => {
-      lockVault();
-    }, AUTO_LOCK_TIME);
-  }
-
-  function resetAutoLock() {
-    if (vaultKey) startAutoLock();
-  }
-
-  function lockVault() {
-    clearTimeout(autoLockTimer);
-    clearTimeout(hiddenLockTimer);
-
-    closePreview();
-    vaultKey = null;
-
-    setVaultState(false);
-    showMessage("Vault Lock થઈ ગયો છે.");
-
-    const password = $("vaultPassword");
-    const confirm = $("vaultConfirm");
-
-    if (password) password.value = "";
-    if (confirm) confirm.value = "";
-  }
-
-  /* ---------------- ADD FILES ---------------- */
-
-  async function addFiles(fileList) {
-    if (!vaultKey) {
-      showMessage("ફાઇલો ઉમેરવા પહેલાં Vault Unlock કરો.", true);
-      return;
-    }
-
-    if (!fileList || fileList.length === 0) return;
-
-    const files = Array.from(fileList);
-
-    try {
-      showMessage("ફાઇલો સુરક્ષિત રીતે ઉમેરાઈ રહી છે...");
-
-      for (const file of files) {
-        const buffer = await file.arrayBuffer();
-        const encrypted = await encryptData(buffer, vaultKey);
-
-        const record = {
-          id: createFileId(),
-          name: file.name,
-          type: file.type || getMimeType(file.name),
-          size: file.size,
-          date: new Date().toISOString(),
-          iv: encrypted.iv,
-          encrypted: encrypted.encrypted
-        };
-
-        await saveFile(record);
-      }
-
-      resetAutoLock();
-      await renderFiles();
-
-      showMessage(`${files.length} ફાઇલ સફળતાપૂર્વક ઉમેરાઈ.`);
-
-    } catch (error) {
-      console.error(error);
-      showMessage("ફાઇલ ઉમેરવામાં સમસ્યા આવી.", true);
-    }
-  }
-
-  function createFileId() {
-    if (crypto.randomUUID) {
-      return crypto.randomUUID();
-    }
-
-    return Array.from(randomBytes(16))
-      .map((byte) => byte.toString(16).padStart(2, "0"))
-      .join("");
-  }
-
-  function getMimeType(filename) {
-    const extension = filename.split(".").pop().toLowerCase();
-
-    const types = {
-      jpg: "image/jpeg",
-      jpeg: "image/jpeg",
-      png: "image/png",
-      gif: "image/gif",
-      webp: "image/webp",
-      svg: "image/svg+xml",
-      mp4: "video/mp4",
-      webm: "video/webm",
-      mov: "video/quicktime",
-      mp3: "audio/mpeg",
-      wav: "audio/wav",
-      ogg: "audio/ogg",
-      m4a: "audio/mp4",
-      pdf: "application/pdf"
-    };
-
-    return types[extension] || "application/octet-stream";
-  }
-
-  function formatFileSize(bytes) {
-    if (!Number.isFinite(bytes) || bytes < 0) return "Unknown size";
-    if (bytes < 1024) return `${bytes} B`;
-    if (bytes < 1024 * 1024) {
-      return `${(bytes / 1024).toFixed(1)} KB`;
-    }
-    if (bytes < 1024 * 1024 * 1024) {
-      return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-    }
-    return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
-  }
-
-  /* ---------------- FILE LIST ---------------- */
-
-  async function renderFiles() {
-    if (!vaultKey) return;
-
-    const container = $("vaultFiles");
-    container.replaceChildren();
-
-    try {
-      const files = await getAllFiles();
-
-      if (!files.length) {
-        const empty = document.createElement("p");
-        empty.className = "vault-empty";
-        empty.textContent = "હજુ સુધી કોઈ ફાઇલ ઉમેરવામાં આવી નથી.";
-        container.appendChild(empty);
-        return;
-      }
-
-      files.sort((a, b) => {
-        return new Date(b.date).getTime() - new Date(a.date).getTime();
+      Object.assign(panel.style, {
+        position: "relative",
+        width: "100%",
+        maxWidth: "900px",
+        maxHeight: "90vh",
+        overflow: "auto",
+        background: "#111827",
+        border: "1px solid rgba(255,255,255,0.15)",
+        borderRadius: "16px",
+        padding: "16px",
+        textAlign: "center"
       });
 
-      for (const file of files) {
-        const item = document.createElement("div");
-        item.className = "vault-file-item";
+      const close = document.createElement("button");
 
-        const details = document.createElement("div");
-        details.className = "vault-file-details";
+      close.type = "button";
+      close.textContent = "✕ Close";
 
-        const name = document.createElement("strong");
-        name.className = "vault-file-name";
-        name.textContent = file.name || "Unnamed file";
+      Object.assign(close.style, {
+        display: "block",
+        marginLeft: "auto",
+        marginBottom: "14px",
+        padding: "10px 16px",
+        border: "0",
+        borderRadius: "8px",
+        background: "#263449",
+        color: "#ffffff",
+        cursor: "pointer"
+      });
 
-        const info = document.createElement("small");
-        info.textContent =
-          `${formatFileSize(file.size)} • ${formatDate(file.date)}`;
+      close.addEventListener("click", closePreview);
 
-        details.append(name, info);
+      const content = document.createElement("div");
+      content.id = "vaultPreviewContent";
 
-        const actions = document.createElement("div");
-        actions.className = "btw-vault-actions";
+      panel.append(close, content);
+      modal.appendChild(panel);
 
-        const previewButton = createActionButton(
-          "Preview",
-          "btw-vault-preview-button",
-          () => previewFile(file.id)
-        );
+      modal.addEventListener("click", (event) => {
+        if (event.target === modal) {
+          closePreview();
+        }
+      });
 
-        const downloadButton = createActionButton(
-          "Download",
-          "btw-vault-download-button",
-          () => downloadFile(file.id)
-        );
+      document.body.appendChild(modal);
 
-        const deleteButton = createActionButton(
-          "Delete",
-          "btw-vault-delete-button",
-          () => deleteFile(file.id)
-        );
-
-        actions.append(previewButton, downloadButton, deleteButton);
-        item.append(details, actions);
-        container.appendChild(item);
-      }
-
-    } catch (error) {
-      console.error(error);
-      showMessage("ફાઇલ લિસ્ટ લોડ કરવામાં સમસ્યા આવી.", true);
-    }
-  }
-
-  function formatDate(dateValue) {
-    const date = new Date(dateValue);
-
-    if (Number.isNaN(date.getTime())) return "";
-
-    return date.toLocaleString();
-  }
-
-  function createActionButton(label, className, callback) {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.textContent = label;
-    button.className = className;
-    button.addEventListener("click", callback);
-    return button;
-  }
-
-  /* ---------------- DECRYPT FILE ---------------- */
-
-  async function decryptFileRecord(record) {
-    if (!vaultKey) {
-      throw new Error("Vault is locked.");
+      return modal;
     }
 
-    const buffer = await decryptData(
-      record.encrypted,
-      record.iv,
-      vaultKey
-    );
-
-    const mime = record.type || getMimeType(record.name || "");
-
-    return new Blob([buffer], { type: mime });
-  }
-
-  /* ---------------- DOWNLOAD ---------------- */
-
-  async function downloadFile(id) {
-    if (!vaultKey) return;
-
-    try {
-      const record = await getFile(id);
-
-      if (!record) {
-        showMessage("ફાઇલ મળી નથી.", true);
+    async function previewFile(record) {
+      if (!encryptionKey) {
+        showMessage("Unlock your vault first.", true);
         return;
       }
 
-      const blob = await decryptFileRecord(record);
-      const url = URL.createObjectURL(blob);
-
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = record.name || "vault-file";
-      link.style.display = "none";
-
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-
-      setTimeout(() => URL.revokeObjectURL(url), 60000);
-
-      resetAutoLock();
-      showMessage("ફાઇલ Download શરૂ થયું.");
-
-    } catch (error) {
-      console.error(error);
-      showMessage("ફાઇલ Download થઈ શકી નથી.", true);
-    }
-  }
-
-  /* ---------------- DELETE ---------------- */
-
-  async function deleteFile(id) {
-    if (!vaultKey) return;
-
-    const confirmed = window.confirm(
-      "શું તમે ખરેખર આ ફાઇલ Delete કરવા માંગો છો?"
-    );
-
-    if (!confirmed) return;
-
-    try {
-      if (previewRecordId === id) {
+      try {
         closePreview();
+
+        showMessage("Opening file preview...");
+
+        const data = await decryptData(
+          record.iv,
+          record.encrypted
+        );
+
+        const blob = new Blob([data], {
+          type: record.type
+        });
+
+        previewUrl = URL.createObjectURL(blob);
+
+        const modal = createPreviewModal();
+        const content = $("vaultPreviewContent");
+
+        content.replaceChildren();
+
+        const heading = document.createElement("p");
+        heading.textContent = record.name;
+
+        Object.assign(heading.style, {
+          color: "#ffffff",
+          fontWeight: "bold",
+          overflowWrap: "anywhere"
+        });
+
+        let media;
+
+        if (record.type.startsWith("image/")) {
+          media = document.createElement("img");
+
+          media.src = previewUrl;
+          media.alt = record.name;
+
+          Object.assign(media.style, {
+            maxWidth: "100%",
+            maxHeight: "70vh",
+            objectFit: "contain",
+            borderRadius: "10px"
+          });
+
+        } else if (record.type.startsWith("video/")) {
+          media = document.createElement("video");
+
+          media.src = previewUrl;
+          media.controls = true;
+          media.playsInline = true;
+
+          Object.assign(media.style, {
+            maxWidth: "100%",
+            maxHeight: "70vh"
+          });
+
+        } else if (record.type.startsWith("audio/")) {
+          media = document.createElement("audio");
+
+          media.src = previewUrl;
+          media.controls = true;
+
+          media.style.width = "100%";
+
+        } else if (
+          record.type === "application/pdf" ||
+          record.name.toLowerCase().endsWith(".pdf")
+        ) {
+          media = document.createElement("iframe");
+
+          media.src = previewUrl;
+          media.title = record.name;
+
+          Object.assign(media.style, {
+            width: "100%",
+            height: "70vh",
+            border: "0",
+            background: "#ffffff"
+          });
+
+        } else {
+          const note = document.createElement("p");
+
+          note.textContent =
+            "Preview is not available for this file type. Please download it.";
+
+          note.style.color = "#ffffff";
+
+          content.append(heading, note);
+
+          modal.classList.remove("hidden");
+
+          startAutoLock();
+          showMessage("File decrypted successfully.");
+
+          return;
+        }
+
+        content.append(heading, media);
+
+        modal.classList.remove("hidden");
+
+        startAutoLock();
+
+        showMessage("File preview opened.");
+
+      } catch (error) {
+        closePreview();
+
+        showMessage(
+          "Could not open preview. File may be damaged.",
+          true
+        );
       }
-
-      await removeFile(id);
-      await renderFiles();
-
-      resetAutoLock();
-      showMessage("ફાઇલ Delete થઈ ગઈ.");
-
-    } catch (error) {
-      console.error(error);
-      showMessage("ફાઇલ Delete કરવામાં સમસ્યા આવી.", true);
     }
+
+    /* ==========================================
+       DOWNLOAD FILE
+    ========================================== */
+
+    async function downloadFile(record) {
+      if (!encryptionKey) return;
+
+      try {
+        const data = await decryptData(
+          record.iv,
+          record.encrypted
+        );
+
+        const blob = new Blob([data], {
+          type: record.type
+        });
+
+        const url = URL.createObjectURL(blob);
+
+        const link = document.createElement("a");
+
+        link.href = url;
+        link.download = record.name;
+
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+
+        setTimeout(() => {
+          URL.revokeObjectURL(url);
+        }, 2000);
+
+        startAutoLock();
+
+        showMessage("File downloaded successfully.");
+
+      } catch (error) {
+        showMessage(
+          "Could not decrypt this file.",
+          true
+        );
+      }
+    }
+
+    /* ==========================================
+       DELETE FILE
+    ========================================== */
+
+    
+async function deleteFile(record) {
+  if (!encryptionKey) return;
+
+  if (
+    !confirm(
+      "Delete this file permanently from this browser?"
+    )
+  ) {
+    return;
   }
 
-  /* ---------------- PREVIEW STYLES ---------------- */
+  try {
+    await databaseAction(
+      STORE_FILES,
+      "readwrite",
+      store => store.delete(record.id)
+    );
 
-  function injectPreviewStyles() {
-    if ($("btwVaultPreviewStyles")) return;
+    await renderFiles();
+    startAutoLock();
+    showMessage("File deleted.");
 
-    const style = document.createElement("style");
-    style.id = "btwVaultPreviewStyles";
+  } catch (error) {
+    showMessage("Could not delete file.", true);
+  }
+}
 
-    style.textContent = `
-      .btw-vault-actions {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 7px;
-        margin-top: 8px;
-      }
+/* ==========================================
+   RENDER FILES
+========================================== */
 
-      .btw-vault-actions button {
-        border: 1px solid rgba(130,160,220,.3);
-        border-radius: 8px;
-        padding: 7px 11px;
-        cursor: pointer;
-        font-size: 12px;
-        background: rgba(80,120,190,.14);
-        color: inherit;
-      }
+async function renderFiles() {
+  if (!encryptionKey || !fileList) return;
 
-      .btw-vault-actions .btw-vault-delete-button {
-        color: #ff7777;
-      }
+  fileList.replaceChildren();
 
-      .btw-vault-actions button:disabled {
-        opacity: .5;
-        cursor: not-allowed;
-      }
+  const records = await databaseAction(
+    STORE_FILES,
+    "readonly",
+    store => store.getAll()
+  );
 
-      .btw-vault-preview-overlay {
-        position: fixed;
-        inset: 0;
-        z-index: 999999;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        padding: 16px;
-        background: rgba(0,0,0,.88);
-        backdrop-filter: blur(12px);
-      }
+  records.sort((a, b) => b.date - a.date);
 
-      .btw-vault-preview-box {
-        width: min(950px, 100%);
-        height:
-min(760px, 92vh);
-        display: flex;
-        flex-direction: column;
-        overflow: hidden;
-        border: 1px solid rgba(150,180,230,.25);
-        border-radius: 18px;
-        background: #101522;
-        color: #fff;
-        box-shadow: 0 20px 80px rgba(0,0,0,.5);
-      }
-
-      .btw-vault-preview-header {
-        min-height: 54px;
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 12px;
-        padding: 10px 15px;
-        border-bottom: 1px solid rgba(255,255,255,.12);
-      }
-
-      .btw-vault-preview-title {
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-        font-size: 14px;
-      }
-
-      .btw-vault-preview-close {
-        flex: 0 0 auto;
-        width: 36px;
-        height: 36px;
-        border: 0;
-        border-radius: 10px;
-        background: rgba(255,255,255,.12);
-        color: white;
-        font-size: 22px;
-        cursor: pointer;
-      }
-
-      .btw-vault-preview-content {
-        flex: 1;
-        min-height: 0;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        overflow: auto;
-        padding: 12px;
-      }
-
-      .btw-vault-preview-content img {
-        display: block;
-        max-width: 100%;
-        max-height: 100%;
-        object-fit: contain;
-      }
-
-      .btw-vault-preview-content video,
-      .btw-vault-preview-content audio {
-        max-width: 100%;
-        width: 100%;
-      }
-
-      .btw-vault-preview-content iframe {
-        width: 100%;
-        height: 100%;
-        border: 0;
-        background: white;
-      }
-
-      .btw-vault-preview-message {
-        text-align: center;
-        line-height: 1.7;
-        color: #d7deed;
-      }
-
-      .btw-vault-preview-download {
-        margin-top: 12px;
-        padding: 9px 16px;
-        border: 0;
-        border-radius: 9px;
-        background: #3478ed;
-        color: white;
-        cursor: pointer;
-      }
-
-      @media (max-width: 600px) {
-        .btw-vault-preview-overlay {
-          padding: 7px;
-        }
-
-        .btw-vault-preview-box {
-          height: 94vh;
-          border-radius: 13px;
-        }
-
-        .btw-vault-actions button {
-          padding: 7px 9px;
-        }
-      }
-    `;
-
-    document.head.appendChild(style);
+  if (!records.length) {
+    fileList.textContent = "Your vault is empty.";
+    return;
   }
 
-  /* ---------------- PREVIEW MODAL ---------------- */
+  records.forEach(record => {
+    const item = document.createElement("div");
+    item.className = "vault-file-item";
 
-  function createPreviewModal() {
-    if ($("btwVaultPreviewModal")) return;
+    const details = document.createElement("div");
+    details.className = "vault-file-details";
 
-    const overlay = document.createElement("div");
-    overlay.id = "btwVaultPreviewModal";
-    overlay.className = "btw-vault-preview-overlay hidden";
-    overlay.setAttribute("role", "dialog");
-    overlay.setAttribute("aria-modal", "true");
-    overlay.setAttribute("aria-label", "Vault file preview");
+    const name = document.createElement("strong");
+    name.textContent = record.name;
 
-    const box = document.createElement("div");
-    box.className = "btw-vault-preview-box";
+    const size = document.createElement("small");
+    size.textContent = formatSize(record.size);
 
-    const header = document.createElement("div");
-    header.className = "btw-vault-preview-header";
+    details.append(name, size);
 
-    const title = document.createElement("strong");
-    title.id = "btwVaultPreviewTitle";
-    title.className = "btw-vault-preview-title";
+    const actions = document.createElement("div");
+    actions.className = "vault-file-actions";
 
-    const close = document.createElement("button");
-    close.type = "button";
-    close.className = "btw-vault-preview-close";
-    close.textContent = "×";
-    close.setAttribute("aria-label", "Close preview");
-    close.addEventListener("click", closePreview);
-
-    header.append(title, close);
-
-    const content = document.createElement("div");
-    content.id = "btwVaultPreviewContent";
-    content.className = "btw-vault-preview-content";
-
-    box.append(header, content);
-    overlay.appendChild(box);
-
-    overlay.addEventListener("click", (event) => {
-      if (event.target === overlay) closePreview();
+    const previewButton = document.createElement("button");
+    previewButton.type = "button";
+    previewButton.textContent = "Preview";
+    previewButton.addEventListener("click", () => {
+      previewFile(record);
     });
 
-    document.body.appendChild(overlay);
+    const downloadButton = document.createElement("button");
+    downloadButton.type = "button";
+    downloadButton.textContent = "Download";
+    downloadButton.addEventListener("click", () => {
+      downloadFile(record);
+    });
+
+    const deleteButton = document.createElement("button");
+    deleteButton.type = "button";
+    deleteButton.textContent = "Delete";
+    deleteButton.addEventListener("click", () => {
+      deleteFile(record);
+    });
+
+    actions.append(
+      previewButton,
+      downloadButton,
+      deleteButton
+    );
+
+    item.append(details, actions);
+    fileList.appendChild(item);
+  });
+}
+
+/* ==========================================
+   LOCK VAULT
+========================================== */
+
+function lockVault() {
+  encryptionKey = null;
+
+  if (hiddenLockTimer) {
+    clearTimeout(hiddenLockTimer);
+    hiddenLockTimer = null;
   }
 
-  async function previewFile(id) {
-    if (!vaultKey) return;
+  if (lockTimer) {
+    clearTimeout(lockTimer);
+    lockTimer = null;
+  }
 
-    try {
-      const record = await getFile(id);
+  closePreview();
+  setVaultState(false);
 
-      if (!record) {
-        showMessage("ફાઇલ મળી નથી.", true);
-        return;
+  if (passwordInput) passwordInput.value = "";
+  if (confirmInput) confirmInput.value = "";
+
+  showMessage("Vault locked.");
+}
+
+/* ==========================================
+   AUTO LOCK
+========================================== */
+
+function startAutoLock() {
+  if (lockTimer) {
+    clearTimeout(lockTimer);
+  }
+
+  lockTimer = setTimeout(() => {
+    lockVault();
+  }, AUTO_LOCK_TIME);
+}
+
+/* ==========================================
+   BUTTON EVENTS
+========================================== */
+
+[setupButton, unlockButton, lockButton].forEach(button => {
+  if (button) {
+    button.type = "button";
+  }
+});
+
+setupButton?.addEventListener("click", event => {
+  setupVault(event);
+});
+
+unlockButton?.addEventListener("click", event => {
+  unlockVault(event);
+});
+
+lockButton?.addEventListener("click", event => {
+  event.preventDefault();
+  lockVault();
+});
+
+/* ==========================================
+   PASSWORD ENTER KEY
+========================================== */
+
+passwordInput?.addEventListener("keydown", event => {
+  if (event.key === "Enter") {
+    event.preventDefault();
+
+    if (setupMode) {
+      confirmInput?.focus();
+    } else {
+      unlockVault(event);
+    }
+  }
+});
+
+confirmInput?.addEventListener("keydown", event => {
+  if (event.key === "Enter") {
+    event.preventDefault();
+    setupVault(event);
+  }
+});
+
+/* ==========================================
+   FILE INPUT
+========================================== */
+
+fileInput?.addEventListener("change", async () => {
+  if (fileInput.files?.length) {
+    await addFiles(Array.from(fileInput.files));
+    fileInput.value = "";
+  }
+});
+
+/* ==========================================
+   AUTO LOCK WHEN PAGE IS HIDDEN
+========================================== */
+
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden && encryptionKey) {
+    if (lockTimer) {
+      clearTimeout(lockTimer);
+      lockTimer = null;
+    }
+
+    if (hiddenLockTimer) {
+      clearTimeout(hiddenLockTimer);
+    }
+
+    hiddenLockTimer = setTimeout(() => {
+      if (document.hidden && encryptionKey) {
+        lockVault();
       }
+    }, AUTO_LOCK_TIME);
 
-      closePreview();
+  } else {
+    if (hiddenLockTimer) {
+      clearTimeout(hiddenLockTimer);
+      hiddenLockTimer = null;
+    }
 
-      const blob = await decryptFileRecord(record);
-      const url = URL.createObjectURL(blob);
-
-      activePreview = url;
-      previewRecordId = id;
-
-      const modal = $("btwVaultPreviewModal");
-      const title = $("btwVaultPreviewTitle");
-      const content = $("btwVaultPreviewContent");
-
-      title.textContent = record.name || "File Preview";
-      content.replaceChildren();
-
-      const mime = (record.type || getMimeType(record.name || ""))
-        .toLowerCase();
-
-      if (mime.startsWith("image/") && mime !== "image/svg+xml") {
-        const image = document.createElement("img");
-        image.src = url;
-        image.alt = record.name || "Vault image";
-        content.appendChild(image);
-
-      } else if (mime.startsWith("video/")) {
-        const video = document.createElement("video");
-        video.src = url;
-        video.controls = true;
-        video.autoplay = false;
-        video.playsInline = true;
-        content.appendChild(video);
-
-      } else if (mime.startsWith("audio/")) {
-        const audio = document.createElement("audio");
-        audio.src = url;
-        audio.controls = true;
-        content.appendChild(audio);
-
-      } else if (
-        mime === "application/pdf" ||
-        (record.name || "").toLowerCase().endsWith(".pdf")
-      ) {
-        const frame = document.createElement("iframe");
-        frame.src = url;
-        frame.title = record.name || "PDF Preview";
-        content.appendChild(frame);
-
-      } else {
-        const message = document.createElement("div");
-        message.className = "btw-vault-preview-message";
-
-        const text = document.createElement("p");
-        text.textContent =
-          "આ ફાઇલનો પ્રકાર અહીં Preview થઈ શકતો નથી. તેને Download કરી શકો છો.";
-
-        const download = document.createElement("button");
-        download.type = "button";
-        download.className = "btw-vault-preview-download";
-        download.textContent = "Download File";
-        download.addEventListener("click", () => downloadFile(id));
-
-        message.append(text, download);
-        content.appendChild(message);
-      }
-
-      modal.classList.remove("hidden");
-      resetAutoLock();
-
-    } catch (error) {
-      console.error(error);
-      closePreview();
-      showMessage("ફાઇલ Preview થઈ શકી નથી.", true);
+    if (encryptionKey) {
+      startAutoLock();
     }
   }
+});
 
-  function closePreview() {
-    const modal = $("btwVaultPreviewModal");
-    const content = $("btwVaultPreviewContent");
+/* ==========================================
+   APP CONNECTION
+========================================== */
 
-    if (content) {
-      const media = content.querySelectorAll("video, audio");
+window.lockPrivateVault = lockVault;
 
-      media.forEach((element) => {
-        try {
-          element.pause();
-          element.removeAttribute("src");
-          element.load();
-        } catch (_) {
-          // Ignore media cleanup errors.
-        }
-      });
+/* ==========================================
+   INITIALIZE
+========================================== */
 
-      content.replaceChildren();
-    }
+setVaultState(false);
+checkVaultStatus();
 
-    if (modal) {
-      modal.classList.add("hidden");
-    }
-
-    if (activePreview) {
-      URL.revokeObjectURL(activePreview);
-    }
-
-    activePreview = null;
-    previewRecordId = null;
-  }
-
-  /* ---------------- PUBLIC LOCK FUNCTION ---------------- */
-
-  window.lockPrivateVault = lockVault;
-
+  });
 })();
