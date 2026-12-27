@@ -26,6 +26,7 @@
 
     let encryptionKey = null;
     let lockTimer = null;
+    let hiddenLockTimer = null;
     let setupMode = false;
 
     const DB_NAME = "BlueToWeatherVault";
@@ -536,6 +537,10 @@
 
     function lockVault() {
       encryptionKey = null;
+       if (hiddenLockTimer) {
+  clearTimeout(hiddenLockTimer);
+  hiddenLockTimer = null;
+       }
 
       if (lockTimer) {
         clearTimeout(lockTimer);
@@ -581,10 +586,33 @@
     });
 
     document.addEventListener("visibilitychange", () => {
+  if (document.hidden && encryptionKey) {
+    if (lockTimer) {
+      clearTimeout(lockTimer);
+      lockTimer = null;
+    }
+
+    if (hiddenLockTimer) {
+      clearTimeout(hiddenLockTimer);
+    }
+
+    hiddenLockTimer = setTimeout(() => {
       if (document.hidden && encryptionKey) {
         lockVault();
       }
-    });
+    }, AUTO_LOCK_TIME);
+
+  } else {
+    if (hiddenLockTimer) {
+      clearTimeout(hiddenLockTimer);
+      hiddenLockTimer = null;
+    }
+
+    if (encryptionKey) {
+      startAutoLock();
+    }
+  }
+});
 
     // Available to App.js when the Vault is closed or switched away.
     window.lockPrivateVault = lockVault;
